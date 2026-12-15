@@ -50,13 +50,12 @@ def compress_image(image_bytes):
     return buf.getvalue()
 
 def is_image_request(text):
-    triggers = [
-        "нарисуй", "сгенерируй фото", "сгенерируй картинку", "сгенерируй изображение",
-        "создай фото", "создай картинку", "создай фотку", "сделай фото", "сделай картинку",
-        "сделай фотку", "покажи картинку"
-    ]
     lower_text = text.lower()
-    return any(t in lower_text for t in triggers)
+    if "нарисуй" in lower_text:
+        return True
+    actions = ["сделай", "создай", "сгенерируй", "покажи", "выдай"]
+    targets = ["фото", "фотку", "фотки", "картинк", "изображени", "арт", "рисунок"]
+    return any(a in lower_text for a in actions) and any(t in lower_text for t in targets)
 
 with st.sidebar:
     st.header("⚙️ Настройки")
@@ -118,7 +117,7 @@ if prompt := st.chat_input(
                         messages=[
                             {
                                 "role": "system",
-                                "content": "Translate and expand the user's image request into a detailed photorealistic English prompt for an image generator. Output ONLY the English prompt, nothing else."
+                                "content": "Translate and expand the user's image request into a detailed English prompt for an image generator. Output ONLY the English prompt, nothing else."
                             },
                             {"role": "user", "content": user_text}
                         ]
@@ -127,7 +126,7 @@ if prompt := st.chat_input(
                     encoded_prompt = urllib.parse.quote(eng_prompt)
                     img_url = f"https://pollinations.ai{encoded_prompt}?width=1024&height=1024&nologo=true"
                     
-                    img_response = requests.get(img_url, timeout=40)
+                    img_response = requests.get(img_url, timeout=45)
                     if img_response.status_code == 200:
                         gen_img_bytes = img_response.content
                         st.image(gen_img_bytes, caption=user_text)
@@ -135,7 +134,7 @@ if prompt := st.chat_input(
                             {"role": "assistant", "content": "", "images": [gen_img_bytes]}
                         )
                     else:
-                        st.error("Не удалось сгенерировать картинку. Попробуйте еще раз.")
+                        st.error(f"Сервер генерации вернул код {img_response.status_code}. Попробуйте еще раз.")
                 except Exception as e:
                     st.error(f"Ошибка генерации: {e}")
         else:
