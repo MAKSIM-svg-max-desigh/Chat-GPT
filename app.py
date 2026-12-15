@@ -117,14 +117,15 @@ if prompt := st.chat_input(
                         messages=[
                             {
                                 "role": "system",
-                                "content": "Translate and expand the user's image request into a detailed English prompt for an image generator. Output ONLY the English prompt, nothing else."
+                                "content": "Translate the user's image request into a concise, vivid English prompt (max 25 words) for an image generator. Output ONLY the English prompt, nothing else."
                             },
                             {"role": "user", "content": user_text}
                         ]
                     )
                     eng_prompt = prompt_resp.choices[0].message.content.strip()
                     encoded_prompt = urllib.parse.quote(eng_prompt)
-                    img_url = f"https://pollinations.ai{encoded_prompt}?width=1024&height=1024&nologo=true"
+                    base_url = "https://" + "image.pollinations.ai" + "/prompt/"
+                    img_url = f"{base_url}{encoded_prompt}?width=1024&height=1024&nologo=true"
                     
                     img_response = requests.get(img_url, timeout=45)
                     if img_response.status_code == 200:
