@@ -4,14 +4,30 @@ import streamlit as st
 from groq import Groq
 from PIL import Image
 
-st.set_page_config(page_title="Мой ИИ Pro", page_icon="⚡", layout="centered")
-st.title("⚡ Мой личный ChatGPT Pro")
+st.set_page_config(page_title="Мой ИИ", page_icon="⚡", layout="centered")
+
+# Скрываем шапку сайта, меню Streamlit и кнопку Manage app внизу
+st.markdown(
+    """
+    <style>
+    header[data-testid="stHeader"] {display: none !important;}
+    footer {display: none !important;}
+    #MainMenu {visibility: hidden !important;}
+    div[data-testid="stToolbar"] {display: none !important;}
+    div[class*="viewerBadge"] {display: none !important;}
+    .block-container {padding-top: 1.2rem !important;}
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+st.title("⚡ Мой ИИ")
 
 ROLES = {
     "💻 Старший программист": (
         "Ты личный ИИ-ассистент и старший инженер-программист с глубокими знаниями "
         "в Python, C++, C#, JavaScript, архитектуре ПО и разработке приложений. "
-        "Пиши чистый рабочий код с пояснениями и отвечай максимально по делу на русском языке."
+        "Пиши чистый рабочий код с пояснениями и отвечаешь максимально по делу на русском языке."
     ),
     "🧠 Универсальный ассистент": (
         "Ты мощный персональный ИИ-помощник владельца. Отвечай структурированно, "
@@ -33,21 +49,21 @@ def compress_image(image_bytes):
     return buf.getvalue()
 
 with st.sidebar:
-    st.header("⚙️ Панель управления")
-    selected_role = st.selectbox("Режим работы ИИ:", list(ROLES.keys()))
+    st.header("⚙️ Настройки")
+    selected_role = st.selectbox("Режим работы:", list(ROLES.keys()))
     custom_prompt = st.text_area(
-        "Своя инструкция (необязательно):",
-        placeholder="Например: Отвечай очень кратко...",
+        "Своя инструкция:",
+        placeholder="Например: Отвечай кратко...",
         height=80,
     )
     model_choice = st.radio(
-        "Модель для текста:",
+        "Модель:",
         ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"],
         captions=["Максимальный интеллект", "Быстрая модель"],
     )
     temperature = st.slider("Креативность:", 0.0, 1.0, 0.3, 0.1)
     st.divider()
-    if st.button("🗑️ Очистить чат", use_container_width=True):
+    if st.button("🗑️ Новый чат", use_container_width=True):
         st.session_state.messages = []
         st.rerun()
 
@@ -65,14 +81,12 @@ for msg in st.session_state.messages:
             st.markdown(msg["content"])
 
 if prompt := st.chat_input(
-    "Задайте вопрос или прикрепите фото...",
+    "Напишите сообщение...",
     accept_file=True,
     file_type=["png", "jpg", "jpeg", "webp"],
 ):
     user_text = prompt.text or ""
     files = prompt.files or []
-    
-    # Сжимаем фото перед обработкой
     compressed_images = [compress_image(f.getvalue()) for f in files]
 
     with st.chat_message("user"):
