@@ -27,7 +27,7 @@ ROLES = {
     "💻 Старший программист": (
         "Ты личный ИИ-ассистент и старший инженер-программист с глубокими знаниями "
         "в Python, C++, C#, JavaScript, архитектуре ПО и разработке приложений. "
-        "Пиши чистый рабочий код с пояснениями и отвечаешь максимально по делу на русском языке."
+        "Пиши чистый рабочий код с пояснениями и отвечай максимально по делу на русском языке."
     ),
     "🧠 Универсальный ассистент": (
         "Ты мощный персональный ИИ-помощник владельца. Отвечай структурированно, "
@@ -57,7 +57,7 @@ with st.sidebar:
         height=80,
     )
     model_choice = st.radio(
-        "Модель:",
+        "Модель для текста:",
         ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"],
         captions=["Максимальный интеллект", "Быстрая модель"],
     )
@@ -111,7 +111,7 @@ if prompt := st.chat_input(
                 {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}}
             )
         api_messages.append({"role": "user", "content": content_parts})
-        active_model = "meta-llama/llama-4-scout-17b-16e-instruct"
+        active_model = "qwen/qwen3.8-27b"
     else:
         api_messages.append({"role": "user", "content": user_text})
         active_model = model_choice
