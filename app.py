@@ -1,12 +1,13 @@
 import base64
 import io
+import urllib.parse
+import requests
 import streamlit as st
 from groq import Groq
 from PIL import Image
 
 st.set_page_config(page_title="Мой ИИ", page_icon="⚡", layout="centered")
 
-# Скрываем шапку сайта, меню Streamlit и кнопку Manage app внизу
 st.markdown(
     """
     <style>
@@ -27,7 +28,7 @@ ROLES = {
     "💻 Старший программист": (
         "Ты личный ИИ-ассистент и старший инженер-программист с глубокими знаниями "
         "в Python, C++, C#, JavaScript, архитектуре ПО и разработке приложений. "
-        "Пиши чистый рабочий код с пояснениями и отвечай максимально по делу на русском языке."
+        "Пиши чистый рабочий код с пояснениями и отвечаешь максимально по делу на русском языке."
     ),
     "🧠 Универсальный ассистент": (
         "Ты мощный персональный ИИ-помощник владельца. Отвечай структурированно, "
@@ -48,6 +49,15 @@ def compress_image(image_bytes):
     img.save(buf, format="JPEG", quality=80)
     return buf.getvalue()
 
+def is_image_request(text):
+    triggers = [
+        "нарисуй", "сгенерируй фото", "сгенерируй картинку", "сгенерируй изображение",
+        "создай фото", "создай картинку", "создай фотку", "сделай фото", "сделай картинку",
+        "сделай фотку", "покажи картинку"
+    ]
+    lower_text = text.lower()
+    return any(t in lower_text for t in triggers)
+
 with st.sidebar:
     st.header("⚙️ Настройки")
     selected_role = st.selectbox("Режим работы:", list(ROLES.keys()))
@@ -57,7 +67,7 @@ with st.sidebar:
         height=80,
     )
     model_choice = st.radio(
-        "Модель для текста:",
+        "Модель:",
         ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"],
         captions=["Максимальный интеллект", "Быстрая модель"],
     )
@@ -76,12 +86,12 @@ for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         if msg.get("images"):
             for img_bytes in msg["images"]:
-                st.image(img_bytes, width=250)
+                st.image(img_bytes, width=280)
         if msg["content"]:
             st.markdown(msg["content"])
 
 if prompt := st.chat_input(
-    "Напишите сообщение...",
+    "Напишите сообщение или «Нарисуй...»",
     accept_file=True,
     file_type=["png", "jpg", "jpeg", "webp"],
 ):
@@ -95,46 +105,76 @@ if prompt := st.chat_input(
         if user_text:
             st.markdown(user_text)
 
-    active_system = custom_prompt.strip() if custom_prompt.strip() else ROLES[selected_role]
-    api_messages = [{"role": "system", "content": active_system}]
-    
-    for m in st.session_state.messages:
-        api_messages.append({"role": m["role"], "content": m["content"]})
-
-    if compressed_images:
-        content_parts = [
-            {"type": "text", "text": user_text or "Подробно разбери, что изображено на фото."}
-        ]
-        for img_b in compressed_images:
-            b64 = base64.b64encode(img_b).decode("utf-8")
-            content_parts.append(
-                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}}
-            )
-        api_messages.append({"role": "user", "content": content_parts})
-        active_model = "qwen/qwen3.8-27b"
-    else:
-        api_messages.append({"role": "user", "content": user_text})
-        active_model = model_choice
-
     st.session_state.messages.append(
         {"role": "user", "content": user_text, "images": compressed_images}
     )
 
     with st.chat_message("assistant"):
-        try:
-            stream = client.chat.completions.create(
-                model=active_model,
-                messages=api_messages,
-                temperature=temperature,
-                stream=True,
-            )
-            def stream_generator():
-                for chunk in stream:
-                    delta = chunk.choices[0].delta.content
-                    if delta:
-                        yield delta
+        if not compressed_images and is_image_request(user_text):
+            with st.spinner("Рисую изображение..."):
+                try:
+                    prompt_resp = client.chat.completions.create(
+                        model="openai/gpt-oss-120b",
+                        messages=[
+                            {
+                                "role": "system",
+                                "content": "Translate and expand the user's image request into a detailed photorealistic English prompt for an image generator. Output ONLY the English prompt, nothing else."
+                            },
+                            {"role": "user", "content": user_text}
+                        ]
+                    )
+                    eng_prompt = prompt_resp.choices[0].message.content.strip()
+                    encoded_prompt = urllib.parse.quote(eng_prompt)
+                    img_url = f"https://pollinations.ai{encoded_prompt}?width=1024&height=1024&nologo=true"
+                    
+                    img_response = requests.get(img_url, timeout=40)
+                    if img_response.status_code == 200:
+                        gen_img_bytes = img_response.content
+                        st.image(gen_img_bytes, caption=user_text)
+                        st.session_state.messages.append(
+                            {"role": "assistant", "content": "", "images": [gen_img_bytes]}
+                        )
+                    else:
+                        st.error("Не удалось сгенерировать картинку. Попробуйте еще раз.")
+                except Exception as e:
+                    st.error(f"Ошибка генерации: {e}")
+        else:
+            active_system = custom_prompt.strip() if custom_prompt.strip() else ROLES[selected_role]
+            api_messages = [{"role": "system", "content": active_system}]
+            
+            for m in st.session_state.messages[:-1]:
+                if m["content"]:
+                    api_messages.append({"role": m["role"], "content": m["content"]})
 
-            reply = st.write_stream(stream_generator())
-            st.session_state.messages.append({"role": "assistant", "content": reply})
-        except Exception as e:
-            st.error(f"Ошибка: {e}")
+            if compressed_images:
+                content_parts = [
+                    {"type": "text", "text": user_text or "Подробно разбери, что изображено на фото."}
+                ]
+                for img_b in compressed_images:
+                    b64 = base64.b64encode(img_b).decode("utf-8")
+                    content_parts.append(
+                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}}
+                    )
+                api_messages.append({"role": "user", "content": content_parts})
+                active_model = "qwen/qwen3.8-27b"
+            else:
+                api_messages.append({"role": "user", "content": user_text})
+                active_model = model_choice
+
+            try:
+                stream = client.chat.completions.create(
+                    model=active_model,
+                    messages=api_messages,
+                    temperature=temperature,
+                    stream=True,
+                )
+                def stream_generator():
+                    for chunk in stream:
+                        delta = chunk.choices[0].delta.content
+                        if delta:
+                            yield delta
+
+                reply = st.write_stream(stream_generator())
+                st.session_state.messages.append({"role": "assistant", "content": reply})
+            except Exception as e:
+                st.error(f"Ошибка: {e}")
