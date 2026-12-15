@@ -1,17 +1,17 @@
 import base64
+import io
 import streamlit as st
 from groq import Groq
+from PIL import Image
 
 st.set_page_config(page_title="Мой ИИ Pro", page_icon="⚡", layout="centered")
 st.title("⚡ Мой личный ChatGPT Pro")
 
-# Словарь готовых ролей
 ROLES = {
     "💻 Старший программист": (
         "Ты личный ИИ-ассистент и старший инженер-программист с глубокими знаниями "
-        "в Python, C++, C#, JavaScript, архитектуре ПО, базах данных и разработке приложений. "
-        "Ты четко выполняешь задачи владельца, пишешь чистый рабочий код с пояснениями "
-        "и отвечаешь максимально по делу на русском языке."
+        "в Python, C++, C#, JavaScript, архитектуре ПО и разработке приложений. "
+        "Пиши чистый рабочий код с пояснениями и отвечай максимально по делу на русском языке."
     ),
     "🧠 Универсальный ассистент": (
         "Ты мощный персональный ИИ-помощник владельца. Отвечай структурированно, "
@@ -23,109 +23,89 @@ ROLES = {
     ),
 }
 
-# Боковая панель управления
+def compress_image(image_bytes):
+    img = Image.open(io.BytesIO(image_bytes))
+    if img.mode in ("RGBA", "P"):
+        img = img.convert("RGB")
+    img.thumbnail((1024, 1024))
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=80)
+    return buf.getvalue()
+
 with st.sidebar:
     st.header("⚙️ Панель управления")
-    
     selected_role = st.selectbox("Режим работы ИИ:", list(ROLES.keys()))
     custom_prompt = st.text_area(
         "Своя инструкция (необязательно):",
-        placeholder="Например: Отвечай очень кратко или пиши код только на Python...",
+        placeholder="Например: Отвечай очень кратко...",
         height=80,
     )
-    
     model_choice = st.radio(
         "Модель для текста:",
         ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"],
-        captions=["Максимальный интеллект (рекомендуется)", "Быстрая универсальная модель"],
+        captions=["Максимальный интеллект", "Быстрая модель"],
     )
-    
-    temperature = st.slider(
-        "Креативность (0 = точный код, 1 = фантазия):",
-        min_value=0.0,
-        max_value=1.0,
-        value=0.3,
-        step=0.1,
-    )
-    
+    temperature = st.slider("Креативность:", 0.0, 1.0, 0.3, 0.1)
     st.divider()
-    col1, col2 = st.columns(2)
-    with col1:
-        if st.button("🗑️ Очистить", use_container_width=True):
-            st.session_state.messages = []
-            st.rerun()
-    with col2:
-        if st.session_state.get("messages"):
-            chat_text = "\n\n".join(
-                [f"{'Вы' if m['role'] == 'user' else 'ИИ'}: {m['content']}" for m in st.session_state.messages]
-            )
-            st.download_button(
-                "💾 Скачать",
-                data=chat_text,
-                file_name="chat_history.txt",
-                mime="text/plain",
-                use_container_width=True,
-            )
+    if st.button("🗑️ Очистить чат", use_container_width=True):
+        st.session_state.messages = []
+        st.rerun()
 
 client = Groq(api_key=st.secrets["GROQ_API_KEY"])
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-# Вывод истории сообщений
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         if msg.get("images"):
             for img_bytes in msg["images"]:
-                st.image(img_bytes, width=260)
+                st.image(img_bytes, width=250)
         if msg["content"]:
             st.markdown(msg["content"])
 
-# Поле ввода с прикреплением файлов
 if prompt := st.chat_input(
-    "Задайте вопрос, попросите код или прикрепите фото...",
+    "Задайте вопрос или прикрепите фото...",
     accept_file=True,
     file_type=["png", "jpg", "jpeg", "webp"],
 ):
     user_text = prompt.text or ""
     files = prompt.files or []
-    images_bytes = [f.getvalue() for f in files]
+    
+    # Сжимаем фото перед обработкой
+    compressed_images = [compress_image(f.getvalue()) for f in files]
 
     with st.chat_message("user"):
-        for img_b in images_bytes:
-            st.image(img_b, width=260)
+        for img_b in compressed_images:
+            st.image(img_b, width=250)
         if user_text:
             st.markdown(user_text)
 
-    # Итоговый системный промпт
     active_system = custom_prompt.strip() if custom_prompt.strip() else ROLES[selected_role]
     api_messages = [{"role": "system", "content": active_system}]
     
     for m in st.session_state.messages:
         api_messages.append({"role": m["role"], "content": m["content"]})
 
-    # Подготовка запроса (с фото или только текст)
-    if files:
+    if compressed_images:
         content_parts = [
             {"type": "text", "text": user_text or "Подробно разбери, что изображено на фото."}
         ]
-        for f, img_b in zip(files, images_bytes):
+        for img_b in compressed_images:
             b64 = base64.b64encode(img_b).decode("utf-8")
-            mime = f.type or "image/jpeg"
             content_parts.append(
-                {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}
+                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}}
             )
         api_messages.append({"role": "user", "content": content_parts})
-        active_model = "qwen/qwen3.8-27b"
+        active_model = "meta-llama/llama-4-scout-17b-16e-instruct"
     else:
         api_messages.append({"role": "user", "content": user_text})
         active_model = model_choice
 
     st.session_state.messages.append(
-        {"role": "user", "content": user_text, "images": images_bytes}
+        {"role": "user", "content": user_text, "images": compressed_images}
     )
 
-    # Генерация ответа с плавной печатью (streaming)
     with st.chat_message("assistant"):
         try:
             stream = client.chat.completions.create(
@@ -134,7 +114,6 @@ if prompt := st.chat_input(
                 temperature=temperature,
                 stream=True,
             )
-            
             def stream_generator():
                 for chunk in stream:
                     delta = chunk.choices[0].delta.content
@@ -145,4 +124,3 @@ if prompt := st.chat_input(
             st.session_state.messages.append({"role": "assistant", "content": reply})
         except Exception as e:
             st.error(f"Ошибка: {e}")
-
